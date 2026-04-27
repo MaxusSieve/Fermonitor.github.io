@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FerMonitor — Batch Intelligence</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Thai:wght@300;400;500;600&display=swap');
+
+  :root {
+    --bg:       #0d1117;
+    --bg2:      #161b22;
+    --bg3:      #1c2330;
+    --border:   #30363d;
+    --text:     #e6edf3;
+    --muted:    #7d8590;
+    --blue:     #388bfd;
+    --lblue:    #1f3044;
+    --teal:     #2ea043;
+    --lteal:    #12261e;
+    --amber:    #d29922;
+    --lamber:   #2d1f02;
+    --red:      #f85149;
+    --lred:     #3d1212;
+    --purple:   #bc8cff;
+    --mono:     'IBM Plex Mono', monospace;
+    --sans:     'IBM Plex Sans Thai', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    font-size: 14px;
+  }
+
+  /* ── Top nav ── */
+  .nav {
+    display: flex; align-items: center; gap: 16px;
+    padding: 0 24px; height: 52px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 100;
+  }
+  .nav-logo {
+    font-family: var(--mono); font-size: 15px; font-weight: 600;
+    color: var(--blue); letter-spacing: -0.5px;
+  }
+  .nav-logo span { color: var(--teal); }
+  .nav-sub { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .nav-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  .batch-count {
+    font-family: var(--mono); font-size: 11px;
+    background: var(--lblue); color: var(--blue);
+    padding: 3px 10px; border-radius: 12px;
+    border: 1px solid var(--blue);
+  }
+
+  /* ── Layout ── */
+  .layout { display: flex; height: calc(100vh - 52px); }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    width: 260px; flex-shrink: 0;
+    background: var(--bg2); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .sidebar-head {
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px; font-weight: 600; color: var(--muted);
+    letter-spacing: .08em; text-transform: uppercase;
+  }
+
+  /* Upload zone */
+  .upload-zone {
+    margin: 12px; border: 1.5px dashed var(--border);
+    border-radius: 8px; padding: 16px 12px;
+    text-align: center; cursor: pointer;
+    transition: all .2s; position: relative;
+  }
+  .upload-zone:hover, .upload-zone.drag { border-color: var(--blue); background: var(--lblue); }
+  .upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .upload-icon { font-size: 22px; margin-bottom: 6px; }
+  .upload-text { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .upload-text strong { color: var(--blue); display: block; font-size: 13px; margin-bottom: 3px; }
+
+  /* Batch list */
+  .batch-list { flex: 1; overflow-y: auto; padding: 8px 0; }
+  .batch-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 16px; cursor: pointer;
+    transition: background .15s; border-left: 2px solid transparent;
+  }
+  .batch-item:hover { background: var(--bg3); }
+  .batch-item.active { background: var(--lblue); border-left-color: var(--blue); }
+  .batch-dot {
+    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  }
+  .batch-info { flex: 1; min-width: 0; }
+  .batch-id { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--text); }
+  .batch-meta { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .batch-eff {
+    font-family: var(--mono); font-size: 12px; font-weight: 600;
+  }
+  .batch-alert {
+    font-size: 9px; padding: 1px 6px; border-radius: 4px; font-weight: 600;
+    font-family: var(--mono);
+  }
+  .dot-ok { background: var(--teal); }
+  .dot-warn { background: var(--amber); }
+  .dot-crit { background: var(--red); }
+  .dot-info { background: var(--blue); }
+  .alert-ok { background: var(--lteal); color: var(--teal); }
+  .alert-warn { background: var(--lamber); color: var(--amber); }
+  .alert-crit { background: var(--lred); color: var(--red); }
+
+  /* ── Main content ── */
+  .main { flex: 1; overflow-y: auto; padding: 20px 24px; }
+
+  /* Empty state */
+  .empty {
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; height: 100%; gap: 12px;
+    color: var(--muted); text-align: center;
+  }
+  .empty-icon { font-size: 48px; opacity: .3; }
+  .empty h2 { font-size: 18px; color: var(--text); font-weight: 500; }
+  .empty p { font-size: 13px; max-width: 320px; line-height: 1.6; }
+
+  /* Batch dashboard */
+  .dash-header {
+    display: flex; align-items: flex-start; gap: 16px;
+    margin-bottom: 20px;
+  }
+  .dash-title h1 { font-size: 20px; font-weight: 600; font-family: var(--mono); }
+  .dash-title p { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .dash-badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .pill {
+    font-size: 11px; padding: 3px 10px; border-radius: 12px;
+    font-family: var(--mono); border: 1px solid;
+  }
+  .pill-blue { background: var(--lblue); color: var(--blue); border-color: var(--blue); }
+  .pill-teal { background: var(--lteal); color: var(--teal); border-color: var(--teal); }
+  .pill-amber { background: var(--lamber); color: var(--amber); border-color: var(--amber); }
+  .pill-red { background: var(--lred); color: var(--red); border-color: var(--red); }
+
+  /* KPI row */
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px; margin-bottom: 20px;
+  }
+  .kpi {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 14px 16px;
+  }
+  .kpi-label { font-size: 11px; color: var(--muted); margin-bottom: 6px; letter-spacing: .05em; }
+  .kpi-value { font-size: 22px; font-weight: 600; font-family: var(--mono); }
+  .kpi-spec { font-size: 10px; color: var(--muted); margin-top: 4px; }
+  .kpi-ok { color: var(--teal); }
+  .kpi-warn { color: var(--amber); }
+  .kpi-bad { color: var(--red); }
+
+  /* Charts grid */
+  .charts-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 14px; margin-bottom: 20px;
+  }
+  .chart-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 16px;
+  }
+  .chart-title {
+    font-size: 12px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .08em; margin-bottom: 12px;
+  }
+  .chart-wrap { position: relative; height: 200px; }
+
+  /* Time-series table */
+  .ts-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 8px; overflow: hidden; margin-bottom: 20px;
+  }
+  .ts-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .08em;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .ts-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th {
+    background: var(--bg3); color: var(--muted);
+    padding: 8px 12px; text-align: right;
+    font-weight: 600; font-size: 10px;
+    letter-spacing: .06em; text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  th:first-child { text-align: left; }
+  td {
+    padding: 7px 12px; text-align: right;
+    border-bottom: 1px solid #1e2530;
+    font-family: var(--mono); font-size: 12px;
+    color: var(--text);
+  }
+  td:first-child { text-align: left; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--bg3); }
+  .cell-ok { color: var(--teal); font-weight: 600; }
+  .cell-warn { color: var(--amber); font-weight: 600; }
+  .cell-bad { color: var(--red); font-weight: 600; }
+  .cell-na { color: #3d4550; }
+
+  /* AI Advisory */
+  .ai-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 8px; overflow: hidden; margin-bottom: 20px;
+  }
+  .ai-header {
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+    background: linear-gradient(90deg, #0d1f35 0%, var(--bg2) 100%);
+  }
+  .ai-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--blue); animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.5;transform:scale(.7)} }
+  .ai-title { font-size: 13px; font-weight: 600; color: var(--blue); }
+  .ai-sub { font-size: 11px; color: var(--muted); margin-left: auto; }
+  .ai-body { padding: 16px; }
+  .ai-loading {
+    display: flex; align-items: center; gap: 10px;
+    color: var(--muted); font-size: 13px; padding: 8px 0;
+  }
+  .spinner {
+    width: 16px; height: 16px; border: 2px solid var(--border);
+    border-top-color: var(--blue); border-radius: 50%;
+    animation: spin .8s linear infinite; flex-shrink: 0;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .ai-section { margin-bottom: 14px; }
+  .ai-section-title {
+    font-size: 10px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .1em; margin-bottom: 8px;
+    padding-bottom: 4px; border-bottom: 1px solid var(--border);
+  }
+  .ai-text {
+    font-size: 13px; line-height: 1.7; color: var(--text);
+    white-space: pre-wrap;
+  }
+  .ai-action {
+    background: var(--bg3); border-left: 3px solid var(--blue);
+    padding: 10px 14px; border-radius: 0 6px 6px 0;
+    margin-bottom: 8px; font-size: 12px; line-height: 1.6; color: var(--text);
+  }
+  .ai-action.crit { border-left-color: var(--red); }
+  .ai-action.warn { border-left-color: var(--amber); }
+  .ai-action.ok { border-left-color: var(--teal); }
+  .ai-action strong { display: block; font-size: 11px; font-weight: 600; margin-bottom: 3px; }
+  .ai-action.crit strong { color: var(--red); }
+  .ai-action.warn strong { color: var(--amber); }
+  .ai-action.ok strong { color: var(--teal); }
+
+  .btn-analyze {
+    background: var(--blue); color: white; border: none;
+    padding: 8px 18px; border-radius: 6px; cursor: pointer;
+    font-family: var(--sans); font-size: 13px; font-weight: 500;
+    transition: opacity .2s;
+  }
+  .btn-analyze:hover { opacity: .85; }
+  .btn-analyze:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  .api-notice {
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: 8px; padding: 14px 16px; margin-bottom: 16px;
+    font-size: 12px; color: var(--muted); line-height: 1.6;
+  }
+  .api-notice strong { color: var(--text); }
+  .api-key-row { display: flex; gap: 8px; margin-top: 10px; }
+  .api-key-row input {
+    flex: 1; background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 7px 12px; color: var(--text);
+    font-family: var(--mono); font-size: 12px;
+  }
+  .api-key-row input:focus { outline: none; border-color: var(--blue); }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-logo">Fer<span>Monitor</span></div>
+  <div class="nav-sub">Batch Intelligence System</div>
+  <div class="nav-right">
+    <span class="batch-count" id="batchCountBadge">0 batches</span>
+  </div>
+</nav>
+
+<div class="layout">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-head">Batch List</div>
+
+    <div class="upload-zone" id="dropZone">
+      <input type="file" id="fileInput" accept=".xlsx,.xls" multiple>
+      <div class="upload-icon">⬆</div>
+      <div class="upload-text">
+        <strong>Upload Lab Files</strong>
+        วาง .xlsx หลายไฟล์พร้อมกันได้
+      </div>
+    </div>
+
+    <div class="batch-list" id="batchList"></div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main" id="mainArea">
+    <div class="empty">
+      <div class="empty-icon">⚗</div>
+      <h2>FerMonitor</h2>
+      <p>Upload ไฟล์ Lab Log (.xlsx) จากแต่ละ batch<br>ระบบจะดึงข้อมูลและวิเคราะห์ให้อัตโนมัติ</p>
+      <p style="margin-top:8px;font-size:11px;color:#3d4550">รองรับไฟล์ format เดิมที่แลปใช้อยู่ ไม่ต้องเปลี่ยนอะไร</p>
+    </div>
+  </main>
+</div>
+
+<script>
+// ─── Global state ──────────────────────────────────────────────────
+const batches = {};
+let activeId = null;
+let chartInstances = {};
+
+// ─── XLSX Parser ───────────────────────────────────────────────────
+function parseLabFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+
+        const batch = {};
+
+        // Header info (rows 4-5)
+        batch.rawMaterial = String(raw[4]?.[12] || '').trim();
+        batch.tank = String(raw[5]?.[1] || '').trim().replace(/\s/g,'').toUpperCase();
+        batch.batchId = String(raw[5]?.[12] || '').trim();
+
+        if (!batch.batchId) {
+          const name = file.name.replace('.xlsx','').replace('.xls','');
+          const m = name.match(/(\d{8}F)/);
+          batch.batchId = m ? m[1] : name.substring(0,12);
+          const tm = name.match(/R3\d\d/i);
+          if (!batch.tank && tm) batch.tank = tm[0].toUpperCase();
+        }
+
+        // Time-series rows (row 10 onwards until 'Min'/'Max'/'Average')
+        batch.timeseries = [];
+        for (let i = 10; i < raw.length; i++) {
+          const row = raw[i];
+          const first = String(row[0]).trim();
+          if (['Min','Max','Average','Remark','Details',''].includes(first) ||
+              first.includes('Final') || first.includes('Approved')) break;
+          const hr = parseFloat(first);
+          if (isNaN(hr)) continue;
+
+          const toF = v => { const n = parseFloat(String(v).replace(',','')); return isNaN(n) ? null : n; };
+          const dashOk = v => (String(v).trim() === '-' || String(v).trim() === '') ? null : toF(v);
+
+          batch.timeseries.push({
+            hr,
+            time:     String(row[1] || ''),
+            status:   String(row[3] || ''),
+            level:    toF(row[4]),
+            ph:       toF(row[5]),
+            temp:     toF(row[6]),
+            cellCount:   dashOk(row[7]),
+            cellViab:    dashOk(row[8]),
+            rs:       toF(row[9]),
+            ethanol:  toF(row[10]),
+            remark:   String(row[11] || ''),
+            analyst:  String(row[12] || ''),
+          });
+        }
+
+        // Summary rows
+        for (let i = 38; i < Math.min(raw.length, 50); i++) {
+          const row = raw[i];
+          const lbl = String(row[0] || '').trim();
+          const val = parseFloat(String(row[4]).replace(',',''));
+          if (lbl.includes('Final Ethanol'))    batch.finalEthanol = val;
+          if (lbl.includes('Final %RS'))         batch.finalRS = val;
+          if (lbl.includes('Volatile acidity'))  batch.finalVA = val;
+          if (lbl.includes('Starch by acid'))    batch.finalStarch = val;
+          if (lbl.includes('Final Gravity') && !lbl.includes('input')) batch.finalGravity = val;
+          if (lbl.includes('%Starch input'))      batch.starchInput = parseFloat(String(row[9]).replace(',',''));
+          if (lbl.includes('Gravity input'))      batch.gravityInput = parseFloat(String(row[9]).replace(',',''));
+        }
+
+        // Derived stats
+        const ts = batch.timeseries;
+        batch.totalHours = ts.length ? Math.max(...ts.map(r => r.hr)) : 0;
+        const temps = ts.map(r=>r.temp).filter(v=>v!==null);
+        const phs = ts.map(r=>r.ph).filter(v=>v!==null);
+        const viabs = ts.map(r=>r.cellViab).filter(v=>v!==null);
+        const eths = ts.filter(r=>r.ethanol!==null);
+
+        batch.maxTemp = temps.length ? Math.max(...temps) : null;
+        batch.avgTemp = temps.length ? temps.reduce((a,b)=>a+b,0)/temps.length : null;
+        batch.minPH = phs.length ? Math.min(...phs) : null;
+        batch.minViab = viabs.length ? Math.min(...viabs) : null;
+        batch.avgViab = viabs.length ? viabs.reduce((a,b)=>a+b,0)/viabs.length : null;
+        batch.tempExceed = temps.filter(t=>t>35).length;
+
+        // Ethanol rates
+        if (eths.length >= 3) {
+          const mid = Math.floor(eths.length / 2);
+          const er = (a, b) => (b.ethanol - a.ethanol) / Math.max(b.hr - a.hr, 0.01);
+          batch.earlyRate = er(eths[0], eths[mid]);
+          batch.lateRate  = er(eths[mid], eths[eths.length-1]);
+        }
+
+        // Alert level
+        batch.alert = computeAlert(batch);
+        resolve(batch);
+      } catch(err) { reject(err); }
+    };
+    reader.onerror = reject;
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function computeAlert(b) {
+  if (b.maxTemp > 36 || b.minViab < 20 || (b.finalEthanol && b.finalEthanol < 11))
+    return 'CRITICAL';
+  if (b.maxTemp > 35 || b.minViab < 60 || b.tempExceed >= 3 ||
+      (b.finalRS && b.finalRS > 1.5) || (b.finalVA && b.finalVA > 2500) ||
+      b.earlyRate < 0.2)
+    return 'WARNING';
+  return 'OK';
+}
+
+// ─── Sidebar list ──────────────────────────────────────────────────
+function renderSidebar() {
+  const list = document.getElementById('batchList');
+  const ids = Object.keys(batches).sort();
+  document.getElementById('batchCountBadge').textContent = `${ids.length} batch${ids.length!==1?'es':''}`;
+
+  list.innerHTML = ids.map(id => {
+    const b = batches[id];
+    const ethTxt = b.finalEthanol ? `${b.finalEthanol.toFixed(2)}%` : '—';
+    const ethClass = !b.finalEthanol ? '' : b.finalEthanol >= 13 ? 'kpi-ok' : b.finalEthanol >= 11 ? 'kpi-warn' : 'kpi-bad';
+    const dotClass = b.alert === 'CRITICAL' ? 'dot-crit' : b.alert === 'WARNING' ? 'dot-warn' : 'dot-ok';
+    const alertClass = b.alert === 'CRITICAL' ? 'alert-crit' : b.alert === 'WARNING' ? 'alert-warn' : 'alert-ok';
+    const active = id === activeId ? 'active' : '';
+    return `
+      <div class="batch-item ${active}" onclick="selectBatch('${id}')">
+        <div class="batch-dot ${dotClass}"></div>
+        <div class="batch-info">
+          <div class="batch-id">${id}</div>
+          <div class="batch-meta">${b.tank} · ${b.totalHours}h · ${b.rawMaterial||'–'}</div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+          <div class="batch-eff ${ethClass}">${ethTxt}</div>
+          <div class="batch-alert ${alertClass}">${b.alert}</div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// ─── Batch Dashboard ───────────────────────────────────────────────
+function selectBatch(id) {
+  activeId = id;
+  renderSidebar();
+  renderDashboard(batches[id]);
+}
+
+function kpiColor(val, spec, mode='gt') {
+  if (val === null || val === undefined || isNaN(val)) return '';
+  return mode === 'gt' ? (val >= spec ? 'kpi-ok' : val >= spec*0.85 ? 'kpi-warn' : 'kpi-bad')
+                       : (val <= spec ? 'kpi-ok' : val <= spec*1.15 ? 'kpi-warn' : 'kpi-bad');
+}
+
+function renderDashboard(b) {
+  // Destroy old charts
+  Object.values(chartInstances).forEach(c => c.destroy());
+  chartInstances = {};
+
+  const main = document.getElementById('mainArea');
+  const alertPill = b.alert === 'CRITICAL'
+    ? '<span class="pill pill-red">CRITICAL</span>'
+    : b.alert === 'WARNING'
+      ? '<span class="pill pill-amber">WARNING</span>'
+      : '<span class="pill pill-teal">OK</span>';
+
+  const ethC = kpiColor(b.finalEthanol, 10);
+  const rsC  = kpiColor(b.finalRS, 1.5, 'lt');
+  const vaC  = kpiColor(b.finalVA, 3000, 'lt');
+  const tpC  = kpiColor(b.maxTemp, 35, 'lt');
+  const vbC  = kpiColor(b.minViab, 80);
+
+  const fmt = (v, dec=2) => (v===null||v===undefined||isNaN(v)) ? '—' : (+v).toFixed(dec);
+  const fmtI = v => (v===null||v===undefined||isNaN(v)) ? '—' : Math.round(v).toLocaleString();
+
+  main.innerHTML = `
+    <div class="dash-header">
+      <div class="dash-title">
+        <h1>${b.batchId}</h1>
+        <p>Tank ${b.tank} · ${b.rawMaterial||'–'} · ${b.totalHours} hrs · Starch input ${fmt(b.starchInput,2)}%</p>
+        <div class="dash-badges">
+          ${alertPill}
+          <span class="pill pill-blue">Ethanol: ${fmt(b.finalEthanol)}%</span>
+          <span class="pill ${b.tempExceed>2?'pill-red':b.tempExceed>0?'pill-amber':'pill-teal'}">Temp >35°C: ${b.tempExceed} pts</span>
+          ${b.finalStarch ? `<span class="pill ${b.finalStarch>1.5?'pill-red':'pill-teal'}">Starch: ${fmt(b.finalStarch)}%</span>` : ''}
+        </div>
+      </div>
+      <div style="margin-left:auto">
+        <button class="btn-analyze" onclick="runAnalysis('${b.batchId}')">Analyze with AI ↗</button>
+      </div>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi">
+        <div class="kpi-label">Final Ethanol</div>
+        <div class="kpi-value ${ethC}">${fmt(b.finalEthanol)}%</div>
+        <div class="kpi-spec">spec ≥ 10% (target 12–14%)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Final RS%</div>
+        <div class="kpi-value ${rsC}">${fmt(b.finalRS)}%</div>
+        <div class="kpi-spec">spec ≤ 1.5%</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Final VA</div>
+        <div class="kpi-value ${vaC}">${fmtI(b.finalVA)}</div>
+        <div class="kpi-spec">spec &lt; 3,000 ppm</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Max Temp</div>
+        <div class="kpi-value ${tpC}">${fmt(b.maxTemp,1)}°C</div>
+        <div class="kpi-spec">spec ≤ 35°C (${b.tempExceed} pts exceeded)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Min Viability</div>
+        <div class="kpi-value ${vbC}">${fmt(b.minViab,1)}%</div>
+        <div class="kpi-spec">spec &gt; 80%</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Hours F</div>
+        <div class="kpi-value">${b.totalHours}</div>
+        <div class="kpi-spec">target 60–68 hrs</div>
+      </div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">Ethanol Curve (%)</div>
+        <div class="chart-wrap"><canvas id="chartEth"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Temperature (°C)</div>
+        <div class="chart-wrap"><canvas id="chartTemp"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">pH Profile</div>
+        <div class="chart-wrap"><canvas id="chartPH"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Cell Viability (%)</div>
+        <div class="chart-wrap"><canvas id="chartViab"></canvas></div>
+      </div>
+    </div>
+
+    <div class="ai-card" id="aiCard">
+      <div class="ai-header">
+        <div class="ai-dot"></div>
+        <div class="ai-title">AI Batch Advisor</div>
+        <div class="ai-sub">กด "Analyze with AI" เพื่อวิเคราะห์ batch นี้</div>
+      </div>
+      <div class="ai-body">
+        <div class="api-notice">
+          <strong>วิธีใช้ AI Analysis</strong><br>
+          ใส่ Anthropic API Key ด้านล่าง แล้วกด "Analyze with AI" — ระบบจะส่งข้อมูล batch นี้ให้ Claude วิเคราะห์และแนะนำ corrective action ทันที
+          <div class="api-key-row">
+            <input type="password" id="apiKeyInput" placeholder="sk-ant-api03-..." autocomplete="off">
+            <button class="btn-analyze" onclick="saveKey()">บันทึก Key</button>
+          </div>
+        </div>
+        <div id="aiResult" style="color:var(--muted);font-size:13px">กด Analyze with AI เพื่อเริ่มวิเคราะห์...</div>
+      </div>
+    </div>
+
+    <div class="ts-card">
+      <div class="ts-header">
+        <span>Time-series Log Data</span>
+        <span style="font-size:11px;color:var(--muted)">${b.timeseries.length} time points</span>
+      </div>
+      <div class="ts-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>HR</th><th>Time</th><th>Status</th><th>Level%</th>
+              <th>pH</th><th>Temp°C</th><th>Cell×10⁶</th><th>Viab%</th>
+              <th>RS%</th><th>EtOH%</th><th>EtOH Rate</th><th>pH Flag</th><th>Temp Flag</th><th>Viab Flag</th><th>Alert</th><th>Analyst</th>
+            </tr>
+          </thead>
+          <tbody>${renderTable(b)}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  drawCharts(b);
+}
+
+function renderTable(b) {
+  const ts = b.timeseries;
+  return ts.map((r, i) => {
+    const prev = i > 0 ? ts[i-1] : null;
+    const ethRate = (prev && r.ethanol !== null && prev.ethanol !== null && r.hr !== prev.hr)
+      ? ((r.ethanol - prev.ethanol) / (r.hr - prev.hr)) : null;
+
+    const phFlag  = r.ph === null ? '' : r.ph < 3.8 ? 'LOW' : r.ph > 5.0 ? 'HIGH' : 'OK';
+    const tmpFlag = r.temp === null ? '' : r.temp > 35 ? 'HIGH' : r.temp < 30 ? 'LOW' : 'OK';
+    const vbFlag  = r.cellViab === null ? '' : r.cellViab < 50 ? 'CRITICAL' : r.cellViab < 80 ? 'LOW' : 'OK';
+
+    const alertLevel = (tmpFlag==='HIGH'||vbFlag==='CRITICAL') ? 'CRITICAL'
+      : (tmpFlag==='LOW'||phFlag!=='OK'&&phFlag!==''||vbFlag==='LOW') ? 'WARNING' : 'OK';
+
+    const fc = v => v===null ? '<span class="cell-na">–</span>' : v.toFixed(2);
+    const fi = v => v===null ? '<span class="cell-na">–</span>' : Math.round(v);
+    const flag = (f, critWords=['CRITICAL','HIGH'], warnWords=['LOW','WATCH','WARNING']) => {
+      if (!f) return '<span class="cell-na">–</span>';
+      const cls = critWords.includes(f) ? 'cell-bad' : warnWords.includes(f) ? 'cell-warn' : 'cell-ok';
+      return `<span class="${cls}">${f}</span>`;
+    };
+
+    return `<tr>
+      <td>${r.hr}</td>
+      <td>${r.time||'–'}</td>
+      <td style="text-align:left;font-family:var(--sans);font-size:11px;color:var(--muted)">${r.status||''}</td>
+      <td>${r.level!==null?r.level.toFixed(1):'<span class="cell-na">–</span>'}</td>
+      <td>${r.ph!==null?r.ph.toFixed(2):'<span class="cell-na">–</span>'}</td>
+      <td class="${r.temp&&r.temp>35?'cell-bad':r.temp&&r.temp<30?'cell-warn':''}">${r.temp!==null?r.temp.toFixed(1):'<span class="cell-na">–</span>'}</td>
+      <td>${fi(r.cellCount)}</td>
+      <td class="${r.cellViab&&r.cellViab<50?'cell-bad':r.cellViab&&r.cellViab<80?'cell-warn':''}">${r.cellViab!==null?r.cellViab.toFixed(1):'<span class="cell-na">–</span>'}</td>
+      <td>${fc(r.rs)}</td>
+      <td class="${r.ethanol&&r.ethanol<0?'cell-bad':''}">${r.ethanol!==null?r.ethanol.toFixed(2):'<span class="cell-na">–</span>'}</td>
+      <td class="${ethRate!==null&&ethRate<0.1&&r.hr>15?'cell-warn':''}">${ethRate!==null?ethRate.toFixed(3):'<span class="cell-na">–</span>'}</td>
+      ${flag(phFlag)}
+      ${flag(tmpFlag)}
+      ${flag(vbFlag,['CRITICAL'],['LOW'])}
+      ${flag(alertLevel,['CRITICAL'],['WARNING'])}
+      <td style="text-align:left;font-family:var(--sans);font-size:11px;color:var(--muted)">${r.analyst||''}</td>
+    </tr>`;
+  }).join('');
+}
+
+function drawCharts(b) {
+  const ts = b.timeseries;
+  const hrs = ts.map(r => r.hr);
+
+  const BLUE = '#388bfd'; const TEAL = '#2ea043';
+  const AMBER = '#d29922'; const RED = '#f85149';
+
+  // Ethanol
+  chartInstances.eth = new Chart(document.getElementById('chartEth'), {
+    type: 'line',
+    data: {
+      labels: hrs,
+      datasets: [{
+        label: 'Ethanol%',
+        data: ts.map(r => r.ethanol),
+        borderColor: TEAL, backgroundColor: TEAL+'22',
+        fill: true, tension: 0.4, pointRadius: 3,
+        pointBackgroundColor: ts.map(r =>
+          r.ethanol !== null && r.hr > 30 && r.ethanol < 10 ? RED : TEAL),
+        spanGaps: true,
+      }]
+    },
+    options: chartOpts('Ethanol %', 0, 16, '%')
+  });
+
+  // Temp
+  chartInstances.temp = new Chart(document.getElementById('chartTemp'), {
+    type: 'line',
+    data: {
+      labels: hrs,
+      datasets: [{
+        label: 'Temp°C',
+        data: ts.map(r => r.temp),
+        borderColor: AMBER, backgroundColor: 'transparent',
+        tension: 0.4, pointRadius: 3, spanGaps: true,
+        pointBackgroundColor: ts.map(r => r.temp > 35 ? RED : AMBER),
+      }, {
+        label: 'Limit 35°C',
+        data: hrs.map(() => 35),
+        borderColor: RED+'66', borderDash: [5, 3],
+        pointRadius: 0, fill: false,
+      }]
+    },
+    options: chartOpts('Temp °C', 28, 38, '°C')
+  });
+
+  // pH
+  chartInstances.ph = new Chart(document.getElementById('chartPH'), {
+    type: 'line',
+    data: {
+      labels: hrs,
+      datasets: [{
+        label: 'pH',
+        data: ts.map(r => r.ph),
+        borderColor: BLUE, backgroundColor: 'transparent',
+        tension: 0.4, pointRadius: 3, spanGaps: true,
+      }, {
+        label: 'Min 3.8',
+        data: hrs.map(() => 3.8),
+        borderColor: RED+'66', borderDash: [5, 3],
+        pointRadius: 0, fill: false,
+      }]
+    },
+    options: chartOpts('pH', 3.5, 5.8, '')
+  });
+
+  // Viability
+  chartInstances.viab = new Chart(document.getElementById('chartViab'), {
+    type: 'line',
+    data: {
+      labels: hrs,
+      datasets: [{
+        label: 'Viability%',
+        data: ts.map(r => r.cellViab),
+        borderColor: '#bc8cff', backgroundColor: '#bc8cff22',
+        fill: true, tension: 0.4, pointRadius: 3, spanGaps: true,
+        pointBackgroundColor: ts.map(r =>
+          r.cellViab !== null && r.cellViab < 50 ? RED :
+          r.cellViab !== null && r.cellViab < 80 ? AMBER : '#bc8cff'),
+      }, {
+        label: 'Min 80%',
+        data: hrs.map(() => 80),
+        borderColor: RED+'66', borderDash: [5, 3],
+        pointRadius: 0, fill: false,
+      }]
+    },
+    options: chartOpts('Viability %', 0, 105, '%')
+  });
+}
+
+function chartOpts(label, yMin, yMax, unit) {
+  return {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y !== null ? c.parsed.y.toFixed(2)+unit : '–'}` } }
+    },
+    scales: {
+      x: {
+        grid: { color: '#1e2530' },
+        ticks: { color: '#7d8590', font: { size: 10 }, maxTicksLimit: 10 }
+      },
+      y: {
+        min: yMin, max: yMax,
+        grid: { color: '#1e2530' },
+        ticks: { color: '#7d8590', font: { size: 10 }, callback: v => v + unit }
+      }
+    }
+  };
+}
+
+// ─── AI Analysis ───────────────────────────────────────────────────
+let savedApiKey = '';
+function saveKey() {
+  savedApiKey = document.getElementById('apiKeyInput').value.trim();
+  if (savedApiKey) {
+    document.getElementById('apiKeyInput').value = '●'.repeat(20);
+    document.getElementById('aiResult').textContent = 'API Key บันทึกแล้ว — กด "Analyze with AI" ได้เลย';
+  }
+}
+
+async function runAnalysis(batchId) {
+  const b = batches[batchId];
+  const key = savedApiKey || document.getElementById('apiKeyInput')?.value?.trim();
+  if (!key) {
+    alert('กรุณาใส่ Anthropic API Key ก่อน');
+    return;
+  }
+
+  const aiResult = document.getElementById('aiResult');
+  aiResult.innerHTML = `<div class="ai-loading"><div class="spinner"></div>Claude กำลังวิเคราะห์ batch ${batchId}...</div>`;
+
+  // Build concise data summary for Claude
+  const ts = b.timeseries;
+  const tsText = ts.map(r =>
+    `HR${r.hr}: pH=${r.ph??'–'} Temp=${r.temp??'–'}°C Viab=${r.cellViab??'–'}% RS=${r.rs??'–'}% EtOH=${r.ethanol??'–'}%`
+  ).join('\n');
+
+  const prompt = `วิเคราะห์ batch fermentation ต่อไปนี้:
+
+Batch ID: ${b.batchId}
+Tank: ${b.tank}
+Raw Material: ${b.rawMaterial || 'มันเส้น'}
+Starch Input: ${b.starchInput ?? '~19-20'}%
+Total Hours: ${b.totalHours}
+
+Final Results:
+- Final Ethanol: ${b.finalEthanol ?? '?'}% (spec ≥10%)
+- Final RS: ${b.finalRS ?? '?'}% (spec ≤1.5%)
+- Final VA: ${b.finalVA ?? '?'} ppm (spec <3,000)
+- Final Starch: ${b.finalStarch ?? '?'}% (spec ≤1.5%)
+- Max Temp: ${b.maxTemp?.toFixed(1) ?? '?'}°C (spec ≤35°C)
+- Temp >35°C: ${b.tempExceed} time-points
+- Min Cell Viability: ${b.minViab?.toFixed(1) ?? '?'}%
+- Avg Viability: ${b.avgViab?.toFixed(1) ?? '?'}%
+- Early EtOH Rate: ${b.earlyRate?.toFixed(3) ?? '?'} %/hr
+- Late EtOH Rate: ${b.lateRate?.toFixed(3) ?? '?'} %/hr
+
+Time-series data:
+${tsText}
+
+Historical baseline (April 2026, 15 batches):
+- avg Final Ethanol: 13.72%, avg Max Temp: 34.7°C, avg Min Viability: 60%
+- R311/R312: มีปัญหา Cooling (temp สูง), R315: Viability บางครั้งผิดปกติ
+
+ตอบในรูปแบบนี้:
+## STATUS SUMMARY
+[สรุป 1-2 ประโยค: OK / WARNING / CRITICAL พร้อมเหตุผลหลัก]
+
+## PARAMETER CHECK
+[ตรวจทุก parameter: ✓ หรือ ⚠ พร้อมค่าจริงและ spec]
+
+## DATA VALIDATION
+[มีค่าผิดปกติ/น่าสงสัยไหม เช่น Viability กระโดด, Ethanol ลด]
+
+## ROOT CAUSE
+[วิเคราะห์ว่าปัญหาหลักคืออะไร ถ้ามี]
+
+## CORRECTIVE ACTION
+[ระบุสิ่งที่ต้องทำ เรียงตาม priority พร้อม timing]
+
+## PREDICTED OUTCOME
+[ถ้า trend นี้ดำเนินต่อ Final Ethanol จะได้ประมาณเท่าไร]`;
+
+  try {
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    if (!resp.ok) {
+      const err = await resp.json();
+      throw new Error(err.error?.message || `HTTP ${resp.status}`);
+    }
+
+    const data = await resp.json();
+    const text = data.content?.map(c => c.text || '').join('') || '';
+    renderAIResponse(text);
+  } catch (err) {
+    aiResult.innerHTML = `<div style="color:var(--red);font-size:13px">
+      เกิดข้อผิดพลาด: ${err.message}<br>
+      <small style="color:var(--muted)">ตรวจสอบ API Key และ network connection</small>
+    </div>`;
+  }
+}
+
+function renderAIResponse(text) {
+  const aiResult = document.getElementById('aiResult');
+  const sections = text.split(/##\s+/).filter(s => s.trim());
+  let html = '';
+
+  sections.forEach(sec => {
+    const lines = sec.trim().split('\n');
+    const title = lines[0].trim();
+    const body = lines.slice(1).join('\n').trim();
+    const isStatus = title.includes('STATUS') || title.includes('SUMMARY');
+    const isCrit = body.includes('CRITICAL') || text.includes('CRITICAL');
+    const isWarn = body.includes('WARNING') || title.includes('CORRECTIVE');
+    const isOk = title.includes('PREDICTED') || title.includes('OUTCOME');
+    const cls = isStatus && isCrit ? 'crit' : isStatus && isWarn ? 'warn' : isOk ? 'ok' : '';
+
+    html += `
+      <div class="ai-section">
+        <div class="ai-section-title">${title}</div>
+        <div class="ai-action ${cls}"><strong></strong>${body.replace(/\n/g,'<br>')}</div>
+      </div>`;
+  });
+
+  aiResult.innerHTML = html || `<div class="ai-text">${text}</div>`;
+}
+
+// ─── File upload handlers ──────────────────────────────────────────
+async function handleFiles(files) {
+  const arr = Array.from(files).filter(f => f.name.match(/\.xlsx?$/i));
+  if (!arr.length) return;
+
+  for (const file of arr) {
+    try {
+      const b = await parseLabFile(file);
+      batches[b.batchId] = b;
+    } catch (e) {
+      console.warn('Parse error:', file.name, e);
+    }
+  }
+  renderSidebar();
+
+  // Auto-select first if none active
+  const ids = Object.keys(batches).sort();
+  if (ids.length && !activeId) selectBatch(ids[0]);
+  else if (activeId && batches[activeId]) renderDashboard(batches[activeId]);
+}
+
+document.getElementById('fileInput').addEventListener('change', e => handleFiles(e.target.files));
+
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag'); handleFiles(e.dataTransfer.files); });
+</script>
+</body>
+</html>
